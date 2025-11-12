@@ -1,0 +1,444 @@
+-- LocalScript: SmartCollector (Randomize & TP-to-Target)
+-- Đặt vào StarterPlayerScripts
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local player = Players.LocalPlayer
+
+-- Wait character
+local character = player.Character or player.CharacterAdded:Wait()
+local hrp = character:WaitForChild("HumanoidRootPart", 5)
+
+-- GUI
+local gui = Instance.new("ScreenGui")
+gui.Name = "SmartCollector_Fixed"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 360, 0, 420)
+frame.Position = UDim2.new(0.35, 0, 0.25, 0)
+frame.BackgroundColor3 = Color3.fromRGB(30,30,30)
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Draggable = true
+frame.Parent = gui
+
+local title = Instance.new("TextLabel", frame)
+title.Size = UDim2.new(1,0,0,30)
+title.Position = UDim2.new(0,0,0,0)
+title.BackgroundColor3 = Color3.fromRGB(55,55,55)
+title.TextColor3 = Color3.new(1,1,1)
+title.Font = Enum.Font.SourceSansBold
+title.TextSize = 16
+title.Text = "🧲 SmartCollector (Rand & TP)"
+
+-- Path input
+local pathBox = Instance.new("TextBox", frame)
+pathBox.Size = UDim2.new(1, -20, 0, 26)
+pathBox.Position = UDim2.new(0,10,0,40)
+pathBox.BackgroundColor3 = Color3.fromRGB(45,45,45)
+pathBox.TextColor3 = Color3.new(1,1,1)
+pathBox.PlaceholderText = "Nhập đường dẫn (vd: workspace.Monsters)"
+
+-- Offset boxes
+local lblOff = Instance.new("TextLabel", frame)
+lblOff.Size = UDim2.new(1,-20,0,18)
+lblOff.Position = UDim2.new(0,10,0,72)
+lblOff.BackgroundTransparency = 1
+lblOff.TextColor3 = Color3.new(1,1,1)
+lblOff.TextXAlignment = Enum.TextXAlignment.Left
+lblOff.Text = "Offset X / Y / Z:"
+
+local function newBox(x,y,default)
+	local b = Instance.new("TextBox", frame)
+	b.Size = UDim2.new(0,80,0,24)
+	b.Position = UDim2.new(0,x,0,y)
+	b.BackgroundColor3 = Color3.fromRGB(45,45,45)
+	b.TextColor3 = Color3.new(1,1,1)
+	b.Text = tostring(default or 0)
+	return b
+end
+
+local xBox = newBox(10,96,0)
+local yBox = newBox(110,96,0)
+local zBox = newBox(210,96,5)
+
+-- Tween speed & [THÊM MỚI] Random Range
+local lblSpeed = Instance.new("TextLabel", frame)
+lblSpeed.Size = UDim2.new(0, 80, 0, 18)
+lblSpeed.Position = UDim2.new(0,10,0,130)
+lblSpeed.BackgroundTransparency = 1
+lblSpeed.TextColor3 = Color3.new(1,1,1)
+lblSpeed.TextXAlignment = Enum.TextXAlignment.Left
+lblSpeed.Text = "Tween Time:"
+
+local speedBox = newBox(10,150,1)
+
+local lblRand = Instance.new("TextLabel", frame) -- [THÊM MỚI]
+lblRand.Size = UDim2.new(0, 80, 0, 18)
+lblRand.Position = UDim2.new(0,110,0,130)
+lblRand.BackgroundTransparency = 1
+lblRand.TextColor3 = Color3.new(1,1,1)
+lblRand.TextXAlignment = Enum.TextXAlignment.Left
+lblRand.Text = "Rand Range:" -- Tầm ngẫu nhiên
+
+local randBox = newBox(110,150, 5) -- [THÊM MỚI] Mặc định 5 stud
+
+-- Buttons
+local function newBtn(text, x, y, w)
+	local b = Instance.new("TextButton", frame)
+	local width = (w or 0.48) 
+	local xPos = (x or 0)
+	b.Size = UDim2.new(width, -10, 0, 30)
+	b.Position = UDim2.new(xPos, 10, 0, y)
+	b.BackgroundColor3 = Color3.fromRGB(70,70,70)
+	b.TextColor3 = Color3.new(1,1,1)
+	b.Font = Enum.Font.SourceSans
+	b.TextSize = 14
+	b.Text = text
+	return b
+end
+
+-- [THAY ĐỔI] Sắp xếp lại Y của các nút
+local scanBtn = newBtn("🔍 Dò đường dẫn", 0, 180, 0.48)
+local tweenBtn = newBtn("🌀 Gom Tween", 0.5, 180, 0.48)
+local tpBtn = newBtn("⚡ Gom Teleport", 0, 215, 0.48)
+local loopBtn = newBtn("🔁 Vòng lặp: TẮT", 0.5, 215, 0.48)
+loopBtn.BackgroundColor3 = Color3.fromRGB(120,50,50)
+
+local selectAllBtn = newBtn("Auto-Select: TẮT", 0, 250, 0.32)
+selectAllBtn.BackgroundColor3 = Color3.fromRGB(120,50,50)
+
+local autoScanBtn = newBtn("Auto-Scan: TẮT", 0.33, 250, 0.32)
+autoScanBtn.BackgroundColor3 = Color3.fromRGB(120,50,50)
+
+local deselectAllBtn = newBtn("Xóa danh sách", 0.66, 250, 0.32)
+
+local tpToTargetBtn = newBtn("⚡ TP Tới Mục Tiêu", 0, 285, 0.96) -- [THÊM MỚI] Nút full-width
+
+-- Scroll list
+-- [THAY ĐỔI] Điều chỉnh vị trí và kích thước
+local scroll = Instance.new("ScrollingFrame", frame)
+scroll.Size = UDim2.new(1, -20, 0, 90) -- Thu nhỏ lại
+scroll.Position = UDim2.new(0,10,0, 320) -- Đẩy xuống
+scroll.BackgroundColor3 = Color3.fromRGB(40,40,40)
+scroll.BorderSizePixel = 0
+scroll.CanvasSize = UDim2.new(0,0,0,0)
+scroll.ScrollBarThickness = 6
+
+-- state
+local selected = {}
+local loopActive = false
+local autoSelectEnabled = false
+local autoScanActive = false
+
+-- Safe path resolver
+-- ... (Giữ nguyên không thay đổi)
+local function resolvePath(pathText)
+	if type(pathText) ~= "string" then return nil end
+	pathText = pathText:match("^%s*(.-)%s*$")
+	if pathText == "" then return nil end
+	local parts = {}
+	for token in string.gmatch(pathText, "[^%.]+") do
+		token = token:match("^%s*(.-)%s*$")
+		table.insert(parts, token)
+	end
+	local rootName = parts[1]
+	local current = nil
+	if rootName == "workspace" or rootName == "Workspace" then
+		current = workspace
+	elseif rootName == "game" then
+		current = game
+	else
+		if workspace:FindFirstChild(rootName) then
+			current = workspace
+		else
+			return nil
+		end
+	end
+	local startIndex = 1
+	if current == workspace then
+		if parts[1]:lower() == "workspace" then startIndex = 2 end
+	else
+		if parts[1]:lower() == "game" then startIndex = 2 end
+	end
+	for i = startIndex, #parts do
+		local name = parts[i]
+		if not current then return nil end
+		local child = nil
+		if typeof(current) == "Instance" and current.FindFirstChild then
+			child = current:FindFirstChild(name)
+		end
+		if child then
+			current = child
+		else
+			return nil
+		end
+	end
+	return current
+end
+
+-- Create checkbox item
+-- ... (Giữ nguyên không thay đổi)
+local function makeCheckbox(name, yPos)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, -10, 0, 26)
+	btn.Position = UDim2.new(0, 5, 0, yPos)
+	btn.BackgroundColor3 = Color3.fromRGB(60,60,60)
+	btn.TextColor3 = Color3.new(1,1,1)
+	btn.Font = Enum.Font.SourceSans
+	btn.TextSize = 14
+	btn.AutoButtonColor = true
+	btn.TextXAlignment = Enum.TextXAlignment.Left
+	btn.Text = "☐ " .. name
+	btn.Parent = scroll
+
+	btn.MouseButton1Click:Connect(function()
+		if selected[name] then
+			selected[name] = nil
+			btn.Text = "☐ " .. name
+		else
+			selected[name] = true
+			btn.Text = "☑ " .. name
+		end
+	end)
+	
+	return btn
+end
+
+-- refreshScanList
+-- ... (Giữ nguyên không thay đổi)
+local function refreshScanList()
+	local base = resolvePath(pathBox.Text)
+	if not base or not base.GetChildren then
+		local fallback = workspace:FindFirstChild(pathBox.Text)
+		if fallback then base = fallback end
+	end
+	if not base then
+		warn("Không tìm thấy path:", pathBox.Text)
+		return
+	end
+	for _,c in ipairs(scroll:GetChildren()) do
+		if c:IsA("TextButton") then c:Destroy() end
+	end
+	selected = {} 
+	local seen = {}
+	local y = 0
+	for _, child in ipairs(base:GetChildren()) do
+		local nm = child.Name
+		if not seen[nm] then
+			seen[nm] = true
+			local btn = makeCheckbox(nm, y) 
+			if autoSelectEnabled then
+				selected[nm] = true
+				btn.Text = "☑ " .. nm
+			end
+			y = y + 30
+		end
+	end
+	scroll.CanvasSize = UDim2.new(0,0,0, math.max(0, y))
+end
+
+-- Scan button
+scanBtn.MouseButton1Click:Connect(refreshScanList)
+
+-- [THAY ĐỔI] collectOnce để thêm logic ngẫu nhiên
+local function collectOnce(mode)
+	local base = resolvePath(pathBox.Text)
+	if not base then return end
+
+	-- Đọc giá trị
+	local ox = tonumber(xBox.Text) or 0
+	local oy = tonumber(yBox.Text) or 0
+	local oz = tonumber(zBox.Text) or 0
+	local offset = Vector3.new(ox, oy, oz)
+	local tweenTime = tonumber(speedBox.Text) or 1
+	local randomRange = tonumber(randBox.Text) or 0 -- [THÊM MỚI]
+
+	-- Lấy CFrame gốc của người chơi MỘT LẦN
+	local playerCFrame = hrp.CFrame
+
+	for _,group in ipairs(base:GetChildren()) do
+		if selected[group.Name] then
+			for _,obj in ipairs(group:GetDescendants()) do
+				
+				-- [THAY ĐỔI] Tính toán CFrame mục tiêu CHO TỪNG ĐỐI TƯỢNG
+				local randomizedOffset = offset
+				if randomRange > 0 then
+					-- Tạo vector ngẫu nhiên
+					local randX = (math.random() * 2 - 1) * randomRange
+					local randY = (math.random() * 2 - 1) * randomRange
+					local randZ = (math.random() * 2 - 1) * randomRange
+					randomizedOffset = offset + Vector3.new(randX, randY, randZ)
+				end
+				
+				-- Mục tiêu cuối cùng
+				local targetCFrame = playerCFrame * CFrame.new(randomizedOffset)
+				
+				if obj:IsA("Model") then
+					local success, pp = pcall(function()
+						return obj.PrimaryPart or obj:FindFirstChild("HumanoidRootPart")
+					end)
+					if success and pp and pp:IsA("BasePart") then
+						if mode == "tween" then
+							pcall(function()
+								TweenService:Create(pp, TweenInfo.new(tweenTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {CFrame = targetCFrame}):Play()
+							end)
+						else
+							pcall(function() pp.CFrame = targetCFrame end)
+						end
+					end
+				elseif obj:IsA("BasePart") then
+					if mode == "tween" then
+						pcall(function()
+							TweenService:Create(obj, TweenInfo.new(tweenTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {CFrame = targetCFrame}):Play()
+						end)
+					else
+						pcall(function() obj.CFrame = targetCFrame end)
+					end
+				end
+			end
+		end
+	end
+end
+
+-- Buttons actions
+tweenBtn.MouseButton1Click:Connect(function() collectOnce("tween") end)
+tpBtn.MouseButton1Click:Connect(function() collectOnce("tp") end)
+
+-- Loop toggle
+-- ... (Giữ nguyên không thay đổi)
+loopBtn.MouseButton1Click:Connect(function()
+	loopActive = not loopActive
+	if loopActive then
+		loopBtn.Text = "🔁 Vòng lặp: BẬT"
+		loopBtn.BackgroundColor3 = Color3.fromRGB(50,120,50)
+		task.spawn(function()
+			while loopActive do
+				collectOnce("tween")
+				task.wait(0.5)
+			end
+		end)
+	else
+		loopBtn.Text = "🔁 Vòng lặp: TẮT"
+		loopBtn.BackgroundColor3 = Color3.fromRGB(120,50,50)
+	end
+end)
+
+-- Auto-Select Toggle
+-- ... (Giữ nguyên không thay đổi)
+selectAllBtn.MouseButton1Click:Connect(function()
+	autoSelectEnabled = not autoSelectEnabled
+	if autoSelectEnabled then
+		selectAllBtn.Text = "Auto-Select: BẬT"
+		selectAllBtn.BackgroundColor3 = Color3.fromRGB(50,120,50)
+		for _,c in ipairs(scroll:GetChildren()) do
+			if c:IsA("TextButton") then
+				local name = c.Text:match("^[%☐%☑] (.+)$")
+				if name and not selected[name] then
+					selected[name] = true
+					c.Text = "☑ " .. name
+				end
+			end
+		end
+	else
+		selectAllBtn.Text = "Auto-Select: TẮT"
+		selectAllBtn.BackgroundColor3 = Color3.fromRGB(120,50,50)
+	end
+end)
+
+-- Auto-Scan Toggle
+-- ... (Giữ nguyên không thay đổi)
+autoScanBtn.MouseButton1Click:Connect(function()
+	autoScanActive = not autoScanActive
+	if autoScanActive then
+		autoScanBtn.Text = "Auto-Scan: BẬT"
+		autoScanBtn.BackgroundColor3 = Color3.fromRGB(50,120,50)
+		task.spawn(function()
+			while autoScanActive do
+				pcall(refreshScanList) 
+				task.wait(1.5)
+			end
+		end)
+	else
+		autoScanBtn.Text = "Auto-Scan: TẮT"
+		autoScanBtn.BackgroundColor3 = Color3.fromRGB(120,50,50)
+	end
+end)
+
+-- [THÊM MỚI] Logic cho nút TP Tới Mục Tiêu
+local function teleportToTarget()
+	local base = resolvePath(pathBox.Text)
+	if not base then return end
+	
+	-- Đảm bảo hrp tồn tại (nếu nhân vật chết/reset)
+	if not (hrp and hrp.Parent) then
+		 character = player.Character or player.CharacterAdded:Wait()
+		 hrp = character:WaitForChild("HumanoidRootPart", 5)
+		 if not hrp then return end
+	end
+
+	for _, group in ipairs(base:GetChildren()) do
+		if selected[group.Name] then
+			for _, obj in ipairs(group:GetDescendants()) do
+				local targetCFrame = nil
+				
+				if obj:IsA("Model") then
+					local success, pp = pcall(function()
+						return obj.PrimaryPart or obj:FindFirstChild("HumanoidRootPart")
+					end)
+					if success and pp and pp:IsA("BasePart") then
+						targetCFrame = pp.CFrame
+					end
+				elseif obj:IsA("BasePart") then
+					-- Bỏ qua các bộ phận của nhân vật khác (nếu có)
+					local partPlayer = Players:GetPlayerFromCharacter(obj.Parent)
+					if not partPlayer then
+						targetCFrame = obj.CFrame
+					end
+				end
+				
+				if targetCFrame then
+					-- Dịch chuyển người chơi đến và thoát hàm
+					pcall(function()
+						hrp.CFrame = targetCFrame * CFrame.new(0, 3, 0) -- Dịch lên 3 stud
+					end)
+					print("Đã dịch chuyển đến:", obj.Name)
+					return -- Chỉ dịch chuyển đến mục tiêu đầu tiên tìm thấy
+				end
+			end
+		end
+	end
+	
+	warn("Không tìm thấy mục tiêu nào đã chọn để dịch chuyển đến.")
+end
+
+tpToTargetBtn.MouseButton1Click:Connect(teleportToTarget)
+
+
+-- Deselect all (Clear List)
+-- ... (Giữ nguyên không thay đổi, nó đã tắt 3 toggle chính)
+deselectAllBtn.MouseButton1Click:Connect(function()
+	for _,c in ipairs(scroll:GetChildren()) do
+		if c:IsA("TextButton") then
+			c:Destroy()
+		end
+	end
+	selected = {}
+	scroll.CanvasSize = UDim2.new(0,0,0,0)
+	
+	autoSelectEnabled = false
+	selectAllBtn.Text = "Auto-Select: TẮT"
+	selectAllBtn.BackgroundColor3 = Color3.fromRGB(120,50,50)
+	
+	autoScanActive = false
+	autoScanBtn.Text = "Auto-Scan: TẮT"
+	autoScanBtn.BackgroundColor3 = Color3.fromRGB(120,50,50)
+	
+	loopActive = false
+	loopBtn.Text = "🔁 Vòng lặp: TẮT"
+	loopBtn.BackgroundColor3 = Color3.fromRGB(120,50,50)
+end)
+
+print("✅ SmartCollector (Rand & TP) loaded")
