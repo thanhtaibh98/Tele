@@ -1,4 +1,4 @@
--- LocalScript: SmartCollector (Randomize & TP-to-Target)
+-- LocalScript: SmartCollector (Range Check)
 -- Đặt vào StarterPlayerScripts
 
 local Players = game:GetService("Players")
@@ -31,7 +31,7 @@ title.BackgroundColor3 = Color3.fromRGB(55,55,55)
 title.TextColor3 = Color3.new(1,1,1)
 title.Font = Enum.Font.SourceSansBold
 title.TextSize = 16
-title.Text = "🧲 SmartCollector (Rand & TP)"
+title.Text = "🧲 SmartCollector (Range Check)"
 
 -- Path input
 local pathBox = Instance.new("TextBox", frame)
@@ -64,7 +64,7 @@ local xBox = newBox(10,96,0)
 local yBox = newBox(110,96,0)
 local zBox = newBox(210,96,5)
 
--- Tween speed & [THÊM MỚI] Random Range
+-- [THAY ĐỔI] Thêm ô Max Range
 local lblSpeed = Instance.new("TextLabel", frame)
 lblSpeed.Size = UDim2.new(0, 80, 0, 18)
 lblSpeed.Position = UDim2.new(0,10,0,130)
@@ -75,15 +75,25 @@ lblSpeed.Text = "Tween Time:"
 
 local speedBox = newBox(10,150,1)
 
-local lblRand = Instance.new("TextLabel", frame) -- [THÊM MỚI]
+local lblRand = Instance.new("TextLabel", frame)
 lblRand.Size = UDim2.new(0, 80, 0, 18)
 lblRand.Position = UDim2.new(0,110,0,130)
 lblRand.BackgroundTransparency = 1
 lblRand.TextColor3 = Color3.new(1,1,1)
 lblRand.TextXAlignment = Enum.TextXAlignment.Left
-lblRand.Text = "Rand Range:" -- Tầm ngẫu nhiên
+lblRand.Text = "Rand Range:"
 
-local randBox = newBox(110,150, 5) -- [THÊM MỚI] Mặc định 5 stud
+local randBox = newBox(110,150, 5)
+
+local lblMaxRange = Instance.new("TextLabel", frame) -- [THÊM MỚI]
+lblMaxRange.Size = UDim2.new(0, 80, 0, 18)
+lblMaxRange.Position = UDim2.new(0,210,0,130)
+lblMaxRange.BackgroundTransparency = 1
+lblMaxRange.TextColor3 = Color3.new(1,1,1)
+lblMaxRange.TextXAlignment = Enum.TextXAlignment.Left
+lblMaxRange.Text = "Max Range:" -- Tầm tối đa
+
+local maxRangeBox = newBox(210,150, 200) -- [THÊM MỚI] Mặc định 200
 
 -- Buttons
 local function newBtn(text, x, y, w)
@@ -100,7 +110,7 @@ local function newBtn(text, x, y, w)
 	return b
 end
 
--- [THAY ĐỔI] Sắp xếp lại Y của các nút
+-- Bố cục nút
 local scanBtn = newBtn("🔍 Dò đường dẫn", 0, 180, 0.48)
 local tweenBtn = newBtn("🌀 Gom Tween", 0.5, 180, 0.48)
 local tpBtn = newBtn("⚡ Gom Teleport", 0, 215, 0.48)
@@ -115,13 +125,15 @@ autoScanBtn.BackgroundColor3 = Color3.fromRGB(120,50,50)
 
 local deselectAllBtn = newBtn("Xóa danh sách", 0.66, 250, 0.32)
 
-local tpToTargetBtn = newBtn("⚡ TP Tới Mục Tiêu", 0, 285, 0.96) -- [THÊM MỚI] Nút full-width
+-- [THAY ĐỔI] Thêm nút Range Check
+local tpToTargetBtn = newBtn("⚡ TP Tới Mục Tiêu", 0, 285, 0.48) 
+local rangeCheckBtn = newBtn("Range Check: TẮT", 0.5, 285, 0.48) -- [THÊM MỚI]
+rangeCheckBtn.BackgroundColor3 = Color3.fromRGB(120,50,50)
 
 -- Scroll list
--- [THAY ĐỔI] Điều chỉnh vị trí và kích thước
 local scroll = Instance.new("ScrollingFrame", frame)
-scroll.Size = UDim2.new(1, -20, 0, 90) -- Thu nhỏ lại
-scroll.Position = UDim2.new(0,10,0, 320) -- Đẩy xuống
+scroll.Size = UDim2.new(1, -20, 0, 90)
+scroll.Position = UDim2.new(0,10,0, 320)
 scroll.BackgroundColor3 = Color3.fromRGB(40,40,40)
 scroll.BorderSizePixel = 0
 scroll.CanvasSize = UDim2.new(0,0,0,0)
@@ -132,6 +144,7 @@ local selected = {}
 local loopActive = false
 local autoSelectEnabled = false
 local autoScanActive = false
+local rangeCheckActive = false -- [THÊM MỚI]
 
 -- Safe path resolver
 -- ... (Giữ nguyên không thay đổi)
@@ -193,7 +206,6 @@ local function makeCheckbox(name, yPos)
 	btn.TextXAlignment = Enum.TextXAlignment.Left
 	btn.Text = "☐ " .. name
 	btn.Parent = scroll
-
 	btn.MouseButton1Click:Connect(function()
 		if selected[name] then
 			selected[name] = nil
@@ -203,7 +215,6 @@ local function makeCheckbox(name, yPos)
 			btn.Text = "☑ " .. name
 		end
 	end)
-	
 	return btn
 end
 
@@ -215,10 +226,7 @@ local function refreshScanList()
 		local fallback = workspace:FindFirstChild(pathBox.Text)
 		if fallback then base = fallback end
 	end
-	if not base then
-		warn("Không tìm thấy path:", pathBox.Text)
-		return
-	end
+	if not base then return end
 	for _,c in ipairs(scroll:GetChildren()) do
 		if c:IsA("TextButton") then c:Destroy() end
 	end
@@ -243,7 +251,7 @@ end
 -- Scan button
 scanBtn.MouseButton1Click:Connect(refreshScanList)
 
--- [THAY ĐỔI] collectOnce để thêm logic ngẫu nhiên
+-- [THAY ĐỔI] Tối ưu collectOnce và thêm Range Check
 local function collectOnce(mode)
 	local base = resolvePath(pathBox.Text)
 	if not base then return end
@@ -254,48 +262,62 @@ local function collectOnce(mode)
 	local oz = tonumber(zBox.Text) or 0
 	local offset = Vector3.new(ox, oy, oz)
 	local tweenTime = tonumber(speedBox.Text) or 1
-	local randomRange = tonumber(randBox.Text) or 0 -- [THÊM MỚI]
+	local randomRange = tonumber(randBox.Text) or 0
+	local maxRange = tonumber(maxRangeBox.Text) or 200 -- [THÊM MỚI]
 
-	-- Lấy CFrame gốc của người chơi MỘT LẦN
+	-- Lấy CFrame/Vị trí của người chơi MỘT LẦN
 	local playerCFrame = hrp.CFrame
+	local playerPos = hrp.Position -- [THÊM MỚI]
 
 	for _,group in ipairs(base:GetChildren()) do
 		if selected[group.Name] then
 			for _,obj in ipairs(group:GetDescendants()) do
 				
-				-- [THAY ĐỔI] Tính toán CFrame mục tiêu CHO TỪNG ĐỐI TƯỢNG
-				local randomizedOffset = offset
-				if randomRange > 0 then
-					-- Tạo vector ngẫu nhiên
-					local randX = (math.random() * 2 - 1) * randomRange
-					local randY = (math.random() * 2 - 1) * randomRange
-					local randZ = (math.random() * 2 - 1) * randomRange
-					randomizedOffset = offset + Vector3.new(randX, randY, randZ)
-				end
-				
-				-- Mục tiêu cuối cùng
-				local targetCFrame = playerCFrame * CFrame.new(randomizedOffset)
-				
+				-- 1. Tìm Part hợp lệ để di chuyển
+				local partToCheck = nil
 				if obj:IsA("Model") then
 					local success, pp = pcall(function()
 						return obj.PrimaryPart or obj:FindFirstChild("HumanoidRootPart")
 					end)
 					if success and pp and pp:IsA("BasePart") then
-						if mode == "tween" then
-							pcall(function()
-								TweenService:Create(pp, TweenInfo.new(tweenTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {CFrame = targetCFrame}):Play()
-							end)
-						else
-							pcall(function() pp.CFrame = targetCFrame end)
-						end
+						partToCheck = pp
 					end
 				elseif obj:IsA("BasePart") then
+					-- Đảm bảo nó không phải là một phần của player (an toàn)
+					if not Players:GetPlayerFromCharacter(obj.Parent) then
+						partToCheck = obj
+					end
+				end
+				
+				-- 2. Nếu tìm thấy part...
+				if partToCheck then
+					
+					-- 3. [TÍNH NĂNG MỚI] Kiểm tra tầm
+					if rangeCheckActive then
+						local distance = (playerPos - partToCheck.Position).Magnitude
+						if distance > maxRange then
+							continue -- Bỏ qua vật phẩm này vì nó quá xa
+						end
+					end
+					
+					-- 4. Tính toán vị trí ngẫu nhiên (nếu có)
+					local randomizedOffset = offset
+					if randomRange > 0 then
+						local randX = (math.random() * 2 - 1) * randomRange
+						local randY = (math.random() * 2 - 1) * randomRange
+						local randZ = (math.random() * 2 - 1) * randomRange
+						randomizedOffset = offset + Vector3.new(randX, randY, randZ)
+					end
+					
+					local targetCFrame = playerCFrame * CFrame.new(randomizedOffset)
+					
+					-- 5. Thực hiện hành động (Tween/TP)
 					if mode == "tween" then
 						pcall(function()
-							TweenService:Create(obj, TweenInfo.new(tweenTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {CFrame = targetCFrame}):Play()
+							TweenService:Create(partToCheck, TweenInfo.new(tweenTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {CFrame = targetCFrame}):Play()
 						end)
 					else
-						pcall(function() obj.CFrame = targetCFrame end)
+						pcall(function() partToCheck.CFrame = targetCFrame end)
 					end
 				end
 			end
@@ -367,23 +389,20 @@ autoScanBtn.MouseButton1Click:Connect(function()
 	end
 end)
 
--- [THÊM MỚI] Logic cho nút TP Tới Mục Tiêu
+-- TP To Target
+-- ... (Giữ nguyên không thay đổi)
 local function teleportToTarget()
 	local base = resolvePath(pathBox.Text)
 	if not base then return end
-	
-	-- Đảm bảo hrp tồn tại (nếu nhân vật chết/reset)
 	if not (hrp and hrp.Parent) then
 		 character = player.Character or player.CharacterAdded:Wait()
 		 hrp = character:WaitForChild("HumanoidRootPart", 5)
 		 if not hrp then return end
 	end
-
 	for _, group in ipairs(base:GetChildren()) do
 		if selected[group.Name] then
 			for _, obj in ipairs(group:GetDescendants()) do
 				local targetCFrame = nil
-				
 				if obj:IsA("Model") then
 					local success, pp = pcall(function()
 						return obj.PrimaryPart or obj:FindFirstChild("HumanoidRootPart")
@@ -392,33 +411,39 @@ local function teleportToTarget()
 						targetCFrame = pp.CFrame
 					end
 				elseif obj:IsA("BasePart") then
-					-- Bỏ qua các bộ phận của nhân vật khác (nếu có)
 					local partPlayer = Players:GetPlayerFromCharacter(obj.Parent)
 					if not partPlayer then
 						targetCFrame = obj.CFrame
 					end
 				end
-				
 				if targetCFrame then
-					-- Dịch chuyển người chơi đến và thoát hàm
 					pcall(function()
-						hrp.CFrame = targetCFrame * CFrame.new(0, 3, 0) -- Dịch lên 3 stud
+						hrp.CFrame = targetCFrame * CFrame.new(0, 3, 0)
 					end)
 					print("Đã dịch chuyển đến:", obj.Name)
-					return -- Chỉ dịch chuyển đến mục tiêu đầu tiên tìm thấy
+					return
 				end
 			end
 		end
 	end
-	
 	warn("Không tìm thấy mục tiêu nào đã chọn để dịch chuyển đến.")
 end
-
 tpToTargetBtn.MouseButton1Click:Connect(teleportToTarget)
 
+-- [THÊM MỚI] Nút bật/tắt Range Check
+rangeCheckBtn.MouseButton1Click:Connect(function()
+	rangeCheckActive = not rangeCheckActive
+	
+	if rangeCheckActive then
+		rangeCheckBtn.Text = "Range Check: BẬT"
+		rangeCheckBtn.BackgroundColor3 = Color3.fromRGB(50,120,50)
+	else
+		rangeCheckBtn.Text = "Range Check: TẮT"
+		rangeCheckBtn.BackgroundColor3 = Color3.fromRGB(120,50,50)
+	end
+end)
 
--- Deselect all (Clear List)
--- ... (Giữ nguyên không thay đổi, nó đã tắt 3 toggle chính)
+-- [THAY ĐỔI] Nút Xóa danh sách (tắt 4 toggle)
 deselectAllBtn.MouseButton1Click:Connect(function()
 	for _,c in ipairs(scroll:GetChildren()) do
 		if c:IsA("TextButton") then
@@ -428,17 +453,25 @@ deselectAllBtn.MouseButton1Click:Connect(function()
 	selected = {}
 	scroll.CanvasSize = UDim2.new(0,0,0,0)
 	
+	-- Tắt Auto-Select
 	autoSelectEnabled = false
 	selectAllBtn.Text = "Auto-Select: TẮT"
 	selectAllBtn.BackgroundColor3 = Color3.fromRGB(120,50,50)
 	
+	-- Tắt Auto-Scan
 	autoScanActive = false
 	autoScanBtn.Text = "Auto-Scan: TẮT"
 	autoScanBtn.BackgroundColor3 = Color3.fromRGB(120,50,50)
 	
+	-- Tắt Vòng lặp
 	loopActive = false
 	loopBtn.Text = "🔁 Vòng lặp: TẮT"
 	loopBtn.BackgroundColor3 = Color3.fromRGB(120,50,50)
+	
+	-- Tắt Range Check
+	rangeCheckActive = false
+	rangeCheckBtn.Text = "Range Check: TẮT"
+	rangeCheckBtn.BackgroundColor3 = Color3.fromRGB(120,50,50)
 end)
 
-print("✅ SmartCollector (Rand & TP) loaded")
+print("✅ SmartCollector (Range Check) loaded")
